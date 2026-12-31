@@ -32,6 +32,11 @@ docker compose up -d --build --wait
 
 # 5. 外から確かめる（ヘルスチェック・ポート・マイグレーション・アプリの時計・通知の署名）
 scripts/smoke.sh
+
+# 6. ブラウザで通して確かめる（Playwright・axe-core。初回はブラウザを自動で取ってくる）
+#    住民の申し込み → 支払い → 確定、職員の検索（時計 2027-04-20）、業者の結果登録（時計を収集日 2027-05-07 にして起動し直す）
+#    初回パスワードから始めるため、compose の DB を消して作り直す
+scripts/e2e.sh
 ```
 
 止めるとき: `docker compose down`（DB の中身も消すときは `docker compose down -v`）。
@@ -146,9 +151,9 @@ openssl dgst -sha256 -hmac "$SECRET" -r body.json | cut -d' ' -f1   # signature 
 
 | ワークフロー | 中身 |
 |---|---|
-| `CI` | `./mvnw verify`（Spotless・ArchUnit・JUnit・jqwik・Testcontainers・JaCoCo）、compose 起動と `scripts/smoke.sh`、gitleaks、Trivy |
+| `CI` | `./mvnw verify`（Spotless・ArchUnit・JUnit・jqwik・Testcontainers・JaCoCo・20 人同時の性能）、compose 起動と `scripts/smoke.sh`、`scripts/e2e.sh`（ブラウザ）、gitleaks、Trivy |
 | `CodeQL` | Java と Actions の危ない書き方の検査 |
 | `Mutation` | PIT。毎晩、domain / application を変えた PR、ラベル `run-mutation` の PR で回す |
 | Dependabot | Maven・Docker・compose・Actions の更新（5 日待つ） |
 
-テスト結果・カバレッジ・ミューテーションは Job Summary（Markdown）と、単一の HTML（`test-latest.html`・`jacoco-latest.html`・`pit-latest.html`）で出す。
+テスト結果・カバレッジ・ミューテーションは Job Summary（Markdown）と、単一の HTML（`test-latest.html`・`jacoco-latest.html`・`pit-latest.html`・`e2e-latest.html`）と性能の表（`perf-summary.md`。20 人同時で応答の 95% 点が 1 秒以内か）で出す。

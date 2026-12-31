@@ -128,4 +128,13 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <!-- ブラウザでの通しの確認。compose で一式を起動してから scripts/e2e.sh で動かす（ふだんの verify には入れない） -->
+    <profile>
+      <id>e2e</id>
+      <modules>
+        <module>e2e</module>
+      </modules>
+    </profile>
+  </profiles>
 </project>
