@@ -99,7 +99,9 @@ CREATE UNIQUE INDEX payment_one_current_per_reservation ON payment (reservation_
 -- 支払いの行を直接書き換えて、返金の上限をすり抜けられないようにする。
 --  * 金額は変えられない
 --  * 返金の合計（refund_reserved_yen）は返金のトリガーからしか変えられない（直接の UPDATE はトリガーの深さが 1）
---  * 返金がある支払いは、支払い済みから状態を変えられない
+--  * どの申し込み・どの決済の支払いかは変えられない
+--  * 支払い済みは最後の状態。状態と、市が確かめた日時（会計 CSV の入金日）は変えられない
+--    （決済会社の occurred_at だけは、GET で先に確かめて通知が後から届いたときのために、空のときだけ入れられる）
 CREATE FUNCTION payment_guard() RETURNS trigger
     LANGUAGE plpgsql AS
 $$
@@ -112,9 +114,17 @@ BEGIN
         RAISE EXCEPTION '返金の合計は返金の行からしか変えられません (payment_id=%)', OLD.id
             USING ERRCODE = 'check_violation', CONSTRAINT = 'payment_refund_reserved_by_refunds_only';
     END IF;
-    IF NEW.status <> OLD.status AND EXISTS (SELECT 1 FROM refund WHERE payment_id = OLD.id) THEN
-        RAISE EXCEPTION '返金のある支払いの状態は変えられません (payment_id=%)', OLD.id
-            USING ERRCODE = 'check_violation', CONSTRAINT = 'payment_immutable_after_refund';
+    IF NEW.reservation_id <> OLD.reservation_id OR NEW.provider_payment_id <> OLD.provider_payment_id
+        OR NEW.order_id <> OLD.order_id THEN
+        RAISE EXCEPTION '支払いの申し込み・決済の ID は変えられません (payment_id=%)', OLD.id
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'payment_identity_immutable';
+    END IF;
+    IF OLD.status = 'SUCCEEDED' AND (
+        NEW.status <> OLD.status
+        OR NEW.confirmed_at IS DISTINCT FROM OLD.confirmed_at
+        OR (OLD.provider_occurred_at IS NOT NULL AND NEW.provider_occurred_at IS DISTINCT FROM OLD.provider_occurred_at)) THEN
+        RAISE EXCEPTION '支払い済みの支払いの状態・確かめた日時は変えられません (payment_id=%)', OLD.id
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'payment_succeeded_is_final';
     END IF;
     RETURN NEW;
 END;
@@ -173,6 +183,12 @@ BEGIN
     IF NEW.payment_id <> OLD.payment_id OR NEW.amount_yen <> OLD.amount_yen OR NEW.request_id <> OLD.request_id THEN
         RAISE EXCEPTION '返金の支払い・金額・request_id は変えられません'
             USING ERRCODE = 'check_violation', CONSTRAINT = 'refund_immutable_fields';
+    END IF;
+    -- 返金済みを確かめた日時（会計 CSV の返金日）と決済会社の返金 ID は、返金済みになった後は変えられない
+    IF OLD.status = 'SUCCEEDED' AND (NEW.completed_at IS DISTINCT FROM OLD.completed_at
+        OR NEW.provider_refund_id IS DISTINCT FROM OLD.provider_refund_id) THEN
+        RAISE EXCEPTION '返金済みの返金の完了日時・返金 ID は変えられません (refund_id=%)', OLD.id
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'refund_succeeded_is_final';
     END IF;
     IF OLD.status <> NEW.status THEN
         IF OLD.status <> 'REQUESTED' THEN

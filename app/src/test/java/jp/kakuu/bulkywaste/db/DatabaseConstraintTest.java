@@ -658,6 +658,81 @@ class DatabaseConstraintTest {
           CHECK, "payment_refund_within_amount", () -> fx.refund(p, 2000, UUID.randomUUID()));
     }
 
+    private void update(String sql, long id) {
+      jdbc.sql(sql).param("id", id).update();
+    }
+
+    @Test
+    void 支払い済みの支払いは状態と市が確かめた日時を変えられず_別の申し込みにも移せない() {
+      long p = fx.succeededPayment(2000);
+
+      assertRejected(
+          CHECK,
+          "payment_succeeded_is_final",
+          () ->
+              update(
+                  "UPDATE payment SET status = 'PENDING', confirmed_at = NULL WHERE id = :id", p));
+      assertRejected(
+          CHECK,
+          "payment_succeeded_is_final",
+          () ->
+              update("UPDATE payment SET confirmed_at = '2020-01-01T00:00:00Z' WHERE id = :id", p));
+      long other = fx.reservation();
+      assertRejected(
+          CHECK,
+          "payment_identity_immutable",
+          () ->
+              jdbc.sql("UPDATE payment SET reservation_id = :r WHERE id = :id")
+                  .param("r", other)
+                  .param("id", p)
+                  .update());
+      assertRejected(
+          CHECK,
+          "payment_identity_immutable",
+          () -> update("UPDATE payment SET provider_payment_id = 'zzz' WHERE id = :id", p));
+    }
+
+    @Test
+    void 未払いの支払いは支払い済みにできる() {
+      long p = fx.payment(fx.reservation(), 2000, "PENDING", true);
+      jdbc.sql("UPDATE payment SET status = 'SUCCEEDED', confirmed_at = :t WHERE id = :id")
+          .param("t", T0)
+          .param("id", p)
+          .update();
+
+      assertThat(
+              jdbc.sql("SELECT status FROM payment WHERE id = :id")
+                  .param("id", p)
+                  .query(String.class)
+                  .single())
+          .isEqualTo("SUCCEEDED");
+    }
+
+    @Test
+    void 返金済みの返金は完了日時と決済会社の返金IDを書き換えられない() {
+      long p = fx.succeededPayment(2000);
+      long r = fx.refund(p, 400, UUID.randomUUID());
+      jdbc.sql(
+              "UPDATE refund SET status = 'SUCCEEDED', provider_refund_id = :pr, completed_at = :t"
+                  + " WHERE id = :id")
+          .param("pr", Fixtures.unique("re"))
+          .param("t", T0)
+          .param("id", r)
+          .update();
+
+      assertRejected(
+          CHECK,
+          "refund_succeeded_is_final",
+          () ->
+              update(
+                  "UPDATE refund SET completed_at = completed_at + interval '5 days' WHERE id = :id",
+                  r));
+      assertRejected(
+          CHECK,
+          "refund_succeeded_is_final",
+          () -> update("UPDATE refund SET provider_refund_id = 'other' WHERE id = :id", r));
+    }
+
     @Test
     void 返金のある支払いを未払いに戻したり金額を変えたりできない() {
       long p = fx.succeededPayment(2000);
@@ -665,7 +740,7 @@ class DatabaseConstraintTest {
 
       assertRejected(
           CHECK,
-          "payment_immutable_after_refund",
+          "payment_succeeded_is_final",
           () ->
               jdbc.sql("UPDATE payment SET status = 'FAILED', confirmed_at = NULL WHERE id = :id")
                   .param("id", p)
