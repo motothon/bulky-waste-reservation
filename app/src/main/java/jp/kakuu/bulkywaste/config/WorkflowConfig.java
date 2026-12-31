@@ -9,7 +9,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
-import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.core.task.TaskExecutor;
 
 @Configuration(proxyBeanMethods = false)
@@ -29,7 +28,16 @@ public class WorkflowConfig {
   @Bean
   public TaskExecutor sideEffectExecutor(@Value("${app.side-effects.async:true}") boolean async) {
     if (!async) {
-      return new SyncTaskExecutor();
+      // 別のスレッドで動かして終わるのを待つ。同じスレッドで動かすと、コミット後の処理がコミット済みの
+      // トランザクションに入ってしまい、書いた結果が残らない（本番の非同期と同じ形にする）
+      return task -> {
+        Thread t = Thread.ofVirtual().start(task);
+        try {
+          t.join();
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      };
     }
     var executor = new SimpleAsyncTaskExecutor("side-effect-");
     executor.setVirtualThreads(true);
