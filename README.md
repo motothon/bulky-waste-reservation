@@ -45,7 +45,7 @@ scripts/smoke.sh
 | app | 18080 | アプリ本体。`/actuator/health`・`/actuator/info` |
 | payment-stub | 18090 | 決済代行の代わり（別紙4） |
 | mailpit | 11025 / 18025 | メールの代わり。SMTP / 受信箱の画面と API（<http://localhost:18025>） |
-| db | 15432 | PostgreSQL 19（DB 名・利用者名 `bulkywaste`、パスワードは `.env` の `DB_PASSWORD`） |
+| db | 15433 | PostgreSQL 19（DB 名・利用者名 `bulkywaste`、パスワードは `.env` の `DB_PASSWORD`） |
 
 ## 今の日時を指定して起動する
 

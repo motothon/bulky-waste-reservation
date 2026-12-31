@@ -11,7 +11,7 @@ services:
       POSTGRES_USER: bulkywaste
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD を .env に設定してください}
     ports:
-      - "127.0.0.1:15432:5432"
+      - "127.0.0.1:15433:5432"
     volumes:
       - db-data:/var/lib/postgresql
     healthcheck:

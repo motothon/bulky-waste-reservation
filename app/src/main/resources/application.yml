@@ -2,7 +2,7 @@ spring:
   application:
     name: bulky-waste-reservation
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:15432/bulkywaste}
+    url: ${DB_URL:jdbc:postgresql://localhost:15433/bulkywaste}
     username: ${DB_USER:bulkywaste}
     password: ${DB_PASSWORD}
   jpa:
