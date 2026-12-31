@@ -3,3 +3,12 @@ app:
   initial-accounts:
     staff-password: test-only-staff-pass
     vendor-password: test-only-vendor-pass
+  payment:
+    base-url: http://127.0.0.1:1
+    webhook-secret: test-only-webhook-secret
+    read-timeout: 2s
+  scheduling:
+    enabled: false
+  public-base-url: http://localhost:18080
+  side-effects:
+    async: false

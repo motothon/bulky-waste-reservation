@@ -32,6 +32,11 @@
     <pitest.version>1.31.1</pitest.version>
     <pitest-junit5.version>1.2.3</pitest-junit5.version>
     <jacoco.version>0.8.16</jacoco.version>
+    <bootstrap.version>5.3.9</bootstrap.version>
+    <htmx.version>2.0.11</htmx.version>
+    <wiremock.version>3.13.3</wiremock.version>
+    <playwright.version>1.66.1</playwright.version>
+    <axe-playwright.version>4.14.1</axe-playwright.version>
     <!-- 技術選定文書の版（Spring Boot 4.2.1 の管理版は 12.11.0）。どちらの版も PostgreSQL 19 は「未検証」と警告を出す -->
     <flyway.version>13.15.0</flyway.version>
     <!-- 日時の既定ゾーンに頼るコードを試験で炙り出すため、試験の JVM はわざと日本以外のゾーンで動かす -->

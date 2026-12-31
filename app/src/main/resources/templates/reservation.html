@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('申し込みの確認')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('resident')}"></header>
+<main class="container pb-5" id="page" data-width="720">
+  <h1 class="h3">申し込みの確認</h1>
+  <div th:if="${notice}" class="alert alert-success" role="status" th:text="${notice}"></div>
+  <div th:if="${ruleError}" class="alert alert-danger" role="alert" th:text="${ruleError}"></div>
+
+  <dl class="row">
+    <dt class="col-5">受付番号</dt><dd class="col-7" id="reception-number" th:text="${r.receptionNumber}">27-000001</dd>
+    <dt class="col-5">状態</dt>
+    <dd class="col-7"><span id="status" class="badge status-badge"
+        th:classappend="${r.status.name() == 'CONFIRMED'} ? 'text-bg-success' : (${r.status.name() == 'AWAITING_PAYMENT'} ? 'text-bg-warning' : 'text-bg-secondary')"
+        th:text="${r.status.label()}">支払い待ち</span></dd>
+    <dt class="col-5">収集日</dt><dd class="col-7" id="collection-date" th:text="${#temporals.format(r.collectionDate, 'yyyy年M月d日（E）')}"></dd>
+    <dt class="col-5">住所</dt><dd class="col-7" th:text="${r.townName} + ' ' + ${r.addressLine}"></dd>
+    <dt class="col-5">出す場所</dt><dd class="col-7" th:text="${r.placement}"></dd>
+    <dt class="col-5">手数料</dt><dd class="col-7" id="total-yen" th:text="${#numbers.formatInteger(totalYen, 1, 'COMMA')} + '円'"></dd>
+    <dt class="col-5" th:if="${r.collectionResult != null}">収集の結果</dt>
+    <dd class="col-7" th:if="${r.collectionResult != null}" id="collection-result"
+        th:text="${r.collectionResult == 'COLLECTED'} ? '収集しました' : '出ていませんでした'"></dd>
+  </dl>
+
+  <h2 class="h5">品目</h2>
+  <ul><li th:each="i : ${items}" th:text="${i.name} + ' × ' + ${i.quantity}"></li></ul>
+
+  <section th:if="${r.status.name() == 'AWAITING_PAYMENT'}" class="mb-4">
+    <div th:if="${payable}">
+      <p>支払いはまだです。<strong th:text="${#temporals.format(r.holdExpiresAt.atZone(T(jp.kakuu.bulkywaste.domain.time.JapanTime).ZONE), 'H時mm分')}"></strong> までにお支払いください。カードの番号は決済会社の画面で入れます。</p>
+      <form th:action="@{/r/{t}/pay(t=${token})}" method="post">
+        <button id="pay" class="btn btn-success btn-lg w-100" type="submit">カードで支払う</button>
+      </form>
+    </div>
+    <p th:unless="${payable}" class="alert alert-warning">支払いの期限を過ぎました。少しあとに、もう一度この画面を開いて結果を確かめてください。</p>
+  </section>
+  <p th:if="${r.status.name() == 'HOLD_EXPIRED'}" class="alert alert-warning">支払いの期限（30 分）を過ぎたため、枠を空けました。必要なら、もう一度申し込んでください。</p>
+  <p th:if="${r.status.name() == 'CANCELLED'}" class="alert alert-secondary">この申し込みは取り消しました。</p>
+
+  <section th:if="${!#lists.isEmpty(refunds)}" class="mb-4">
+    <h2 class="h5">返金</h2>
+    <ul><li th:each="f : ${refunds}" th:text="${#numbers.formatInteger(f.amountYen, 1, 'COMMA')} + '円：' + (${f.status} == 'SUCCEEDED' ? '返金しました' : (${f.status} == 'FAILED' ? '返金できませんでした（市から連絡します）' : '返金の手続き中'))"></li></ul>
+  </section>
+
+  <section th:if="${changeOpen}" class="border-top pt-3">
+    <h2 class="h5">変更と取り消し</h2>
+    <p class="small">締め切り：<span id="change-deadline" th:text="${#temporals.format(changeDeadline, 'M月d日（E）H時mm分')}"></span>まで。品目を増やしたいときは、別に申し込んでください。</p>
+
+    <form th:action="@{/r/{t}/reduce(t=${token})}" method="post" class="mb-4">
+      <h3 class="h6">品目を減らす</h3>
+      <div class="d-flex align-items-center gap-2 mb-2" th:each="i : ${items}">
+        <label class="flex-grow-1" th:for="'reduce-' + ${i.itemId}" th:text="${i.name}"></label>
+        <input type="number" min="0" th:max="${i.quantity}" class="form-control qty" th:id="'reduce-' + ${i.itemId}"
+               th:name="'quantities[' + ${i.itemId} + ']'" th:value="${i.quantity}">
+      </div>
+      <button id="reduce" class="btn btn-outline-primary" type="submit">減らす</button>
+    </form>
+
+    <form th:action="@{/r/{t}/change-date(t=${token})}" method="post" class="mb-4">
+      <h3 class="h6"><label for="new-date">収集日を変える</label></h3>
+      <select id="new-date" name="collectionDate" class="form-select mb-2" required>
+        <option th:each="d : ${dateOptions}" th:value="${d.date}" th:disabled="${d.full()}"
+                th:text="${#temporals.format(d.date, 'M月d日（E）')} + (${d.full()} ? '（枠がいっぱい）' : '')"></option>
+      </select>
+      <button id="change-date" class="btn btn-outline-primary" type="submit" th:disabled="${#lists.isEmpty(dateOptions)}">この日に変える</button>
+    </form>
+
+    <form th:action="@{/r/{t}/cancel(t=${token})}" method="post">
+      <h3 class="h6">全部を取り消す</h3>
+      <button id="cancel" class="btn btn-outline-danger" type="submit">取り消す</button>
+    </form>
+  </section>
+  <p th:if="${r.status.isChangeable() and !changeOpen}" class="text-muted small">変更と取り消しの締め切りを過ぎました。市の都合で収集できなかったときは、環境部 資源循環課へご連絡ください。</p>
+</main>
+</body>
+</html>
