@@ -36,6 +36,9 @@ public class PaymentGatewayClient implements PaymentGateway {
   record RefundResponse(
       @JsonProperty("refund_id") String refundId, @JsonProperty("status") String status) {}
 
+  /** 4xx のうち、返金を断ったと言い切れない返事（408・409・425・429）。 */
+  static final java.util.Set<Integer> NOT_FINAL = java.util.Set.of(408, 409, 425, 429);
+
   private final RestClient rest;
 
   public PaymentGatewayClient(RestClient.Builder builder, PaymentProperties properties) {
@@ -101,7 +104,13 @@ public class PaymentGatewayClient implements PaymentGateway {
       }
       return new RefundOutcome.Succeeded(body.refundId());
     } catch (HttpClientErrorException e) {
-      return new RefundOutcome.Rejected(e.getStatusCode().value(), e.getResponseBodyAsString());
+      int status = e.getStatusCode().value();
+      if (NOT_FINAL.contains(status)) {
+        // 待ちきれない・処理中・混んでいる：決済会社で返金したかどうか分からない。断りにすると予約の額を戻して
+        // 別の request_id で出し直せてしまい、二重に返す。同じ request_id で送り直す
+        return new RefundOutcome.Unknown("HTTP " + status);
+      }
+      return new RefundOutcome.Rejected(status, e.getResponseBodyAsString());
     } catch (HttpServerErrorException | ResourceAccessException e) {
       return new RefundOutcome.Unknown(e.getClass().getSimpleName() + ": " + e.getMessage());
     } catch (RestClientException e) {

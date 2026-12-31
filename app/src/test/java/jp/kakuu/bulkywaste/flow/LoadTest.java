@@ -99,6 +99,9 @@ class LoadTest {
     assertThat(failures).isEmpty();
     assertThat(tokens).hasSize(USERS * ROUNDS);
     assertThat(world.slotsMatchReservations()).isTrue();
+    // 本物の HTTP で送ったフォームの日本語が、そのまま（UTF-8 で）入っている
+    assertThat(world.count("SELECT count(*) FROM reservation WHERE applicant_name LIKE '負荷 %'"))
+        .isEqualTo(USERS * ROUNDS);
     assertThat(percentile(samples.stream().map(Sample::millis).toList(), 95))
         .isLessThanOrEqualTo(P95_LIMIT.toMillis());
   }
