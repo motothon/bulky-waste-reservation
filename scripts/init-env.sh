@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# 見本の env.sample から .env を作り、空の秘密の値を乱数で埋める。すでに .env があれば何もしない。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [ -f .env ]; then
+  echo ".env はすでにあります（上書きしません）"
+  exit 0
+fi
+rand() { openssl rand -hex 24; }
+sed -e "s/^DB_PASSWORD=$/DB_PASSWORD=$(rand)/" \
+    -e "s/^PAYMENT_WEBHOOK_SECRET=$/PAYMENT_WEBHOOK_SECRET=$(rand)/" \
+    -e "s/^INITIAL_STAFF_PASSWORD=$/INITIAL_STAFF_PASSWORD=$(rand)/" \
+    -e "s/^INITIAL_VENDOR_PASSWORD=$/INITIAL_VENDOR_PASSWORD=$(rand)/" \
+    env.sample > .env
+echo ".env を作りました（職員・業者の初回パスワードは .env の INITIAL_*_PASSWORD にあります）"
