@@ -1,0 +1,49 @@
+spring:
+  application:
+    name: bulky-waste-reservation
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15432/bulkywaste}
+    username: ${DB_USER:bulkywaste}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    locations: classpath:db/migration
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    properties:
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+
+app:
+  clock:
+    # 例: APP_CLOCK_START=2027-04-28T16:59:00+09:00 、APP_CLOCK_MODE=FIXED|TICKING（既定 TICKING）
+    start: ${APP_CLOCK_START:}
+    mode: ${APP_CLOCK_MODE:TICKING}
+  initial-accounts:
+    staff-password: ${INITIAL_STAFF_PASSWORD:}
+    vendor-password: ${INITIAL_VENDOR_PASSWORD:}
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: false
