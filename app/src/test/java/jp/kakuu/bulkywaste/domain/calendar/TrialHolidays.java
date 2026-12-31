@@ -4,9 +4,9 @@ import java.time.LocalDate;
 import java.util.Set;
 
 /** 別紙1の祝日（2027年4月から9月）を表から書き起こした期待値。 */
-final class TrialHolidays {
+public final class TrialHolidays {
 
-  static final Set<LocalDate> DATES =
+  public static final Set<LocalDate> DATES =
       Set.of(
           LocalDate.of(2027, 4, 29),
           LocalDate.of(2027, 5, 3),

@@ -3,3 +3,20 @@ app:
   initial-accounts:
     staff-password: test-only-staff-pass
     vendor-password: test-only-vendor-pass
+  payment:
+    base-url: http://127.0.0.1:1
+    webhook-secret: test-only-webhook-secret
+    read-timeout: 2s
+  scheduling:
+    enabled: false
+  public-base-url: http://localhost:18080
+  side-effects:
+    async: false
+spring:
+  datasource:
+    hikari:
+      # 試験ではコミット後の処理を終わるまで待つので、同時実行の試験（40 本）より接続を多くする。
+      # 使っていない接続はすぐ返し、試験の文脈がいくつあっても PostgreSQL の上限（100）に届かないようにする
+      maximum-pool-size: 48
+      minimum-idle: 1
+      idle-timeout: 10000

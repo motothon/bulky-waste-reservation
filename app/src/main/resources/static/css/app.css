@@ -1,0 +1,9 @@
+/* スマートフォンの幅でも押しやすく・読みやすく（依頼書 6 章） */
+body { font-size: 1.05rem; }
+.form-control, .form-select, .btn { min-height: 44px; }
+.qty { max-width: 6rem; }
+.status-badge { font-size: 0.95rem; }
+table.table-sm td, table.table-sm th { vertical-align: middle; }
+.date-option.full { color: #555; }
+main[data-width="720"] { max-width: 720px; }
+main[data-width="480"] { max-width: 480px; }
