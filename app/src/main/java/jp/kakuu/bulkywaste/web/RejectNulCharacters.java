@@ -15,7 +15,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * の失敗（500）になるため、画面ごとに確かめず入口の 1 か所で止める。JSON の通知は {@link WebhookController} で確かめる。
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+// 文字コードを UTF-8 に決めるフィルター（最優先）より後に置く。先に読むと、フォームの日本語が ISO-8859-1 で
+// 読まれて化ける（LoadTest で本物の HTTP の申し込みの氏名を確かめる）。ログインの確認（-100）より前
+@Order(Ordered.HIGHEST_PRECEDENCE + 100)
 public class RejectNulCharacters extends OncePerRequestFilter {
 
   @Override
