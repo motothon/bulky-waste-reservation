@@ -8,8 +8,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP=http://localhost:8080
-STUB=http://localhost:8090
+APP=http://localhost:18080
+STUB=http://localhost:18090
 fail() { echo "NG: $*" >&2; exit 1; }
 ok() { echo "OK: $*"; }
 
@@ -40,7 +40,7 @@ secret=${PAYMENT_WEBHOOK_SECRET:-$(sed -n 's/^PAYMENT_WEBHOOK_SECRET=//p' .env)}
 [ -n "$secret" ] || fail "PAYMENT_WEBHOOK_SECRET が見つかりません"
 order="smoke-$(date +%s)"
 created=$(curl -fsS -X POST "$STUB/payments" -H 'Content-Type: application/json' \
-  -d "{\"order_id\":\"$order\",\"amount\":2400,\"return_url\":\"http://localhost:8080/done\"}")
+  -d "{\"order_id\":\"$order\",\"amount\":2400,\"return_url\":\"http://localhost:18080/done\"}")
 payment_id=$(echo "$created" | sed -n 's/.*"payment_id":"\([^"]*\)".*/\1/p')
 [ -n "$payment_id" ] || fail "支払いを作れませんでした: $created"
 completed=$(curl -fsS -X POST "$STUB/_stub/payments/$payment_id/complete" -H 'Content-Type: application/json' \
