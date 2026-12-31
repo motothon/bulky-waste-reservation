@@ -8,10 +8,12 @@ import jp.kakuu.bulkywaste.application.PaymentService;
 import jp.kakuu.bulkywaste.application.ReservationCommands;
 import jp.kakuu.bulkywaste.support.FakePaymentGateway;
 import jp.kakuu.bulkywaste.support.World;
-import org.springframework.stereotype.Component;
 
-/** 試験で使う操作の並び（申し込む・支払いを始める・決済会社の通知を届ける）。業務の入口だけを呼ぶ。 */
-@Component
+/**
+ * 試験で使う操作の並び（申し込む・支払いを始める・決済会社の通知を届ける）。業務の入口だけを呼ぶ。
+ *
+ * <p>@Component にしない（試験のクラスもアプリの部品探しに入り、World の無い試験の文脈で起動できなくなる）。各試験で @Import する。
+ */
 class Flows {
 
   static final LocalDate MAY_7 = LocalDate.of(2027, 5, 7); // 東（火・金）
@@ -28,9 +30,20 @@ class Flows {
   }
 
   ReservationCommands.Created apply(LocalDate date, Map<Integer, Integer> quantities) {
+    return apply(1, date, quantities);
+  }
+
+  ReservationCommands.Created apply(int townId, LocalDate date, Map<Integer, Integer> quantities) {
     return commands.apply(
         new ReservationCommands.Application(
-            1, date, quantities, "架空 太郎", "1-2-3", "090-0000-0000", "taro@example.invalid", "玄関の前"),
+            townId,
+            date,
+            quantities,
+            "架空 太郎",
+            "1-2-3",
+            "090-0000-0000",
+            "taro@example.invalid",
+            "玄関の前"),
         Actor.RESIDENT);
   }
 

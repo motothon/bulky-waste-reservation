@@ -28,7 +28,8 @@ public class WorkflowConfig {
   @Bean
   public TaskExecutor sideEffectExecutor(@Value("${app.side-effects.async:true}") boolean async) {
     if (!async) {
-      // 別のスレッドで動かして終わるのを待つ。同じスレッドで動かすと、コミット後の処理がコミット済みの
+      // 別のスレッドで動かして終わるのを待つ（待つ間は呼び出し側が DB の接続を持ったままなので、試験の接続の数は
+      // 同時に動かすトランザクションの数より多くしておく。application-test.yml）。同じスレッドで動かすと、コミット後の処理がコミット済みの
       // トランザクションに入ってしまい、書いた結果が残らない（本番の非同期と同じ形にする）
       return task -> {
         Thread t = Thread.ofVirtual().start(task);
@@ -39,9 +40,10 @@ public class WorkflowConfig {
         }
       };
     }
+    // 同時に走る数は絞らない。絞ると、コミットの直後（DB の接続をまだ返していない時点）で呼び出し側が待たされ、
+    // 混んだときに接続を持ったまま全員が待ち合う。外へ出る数は DB の接続の数（送った結果を書くため）で自然に絞られる
     var executor = new SimpleAsyncTaskExecutor("side-effect-");
     executor.setVirtualThreads(true);
-    executor.setConcurrencyLimit(16);
     return executor;
   }
 }
