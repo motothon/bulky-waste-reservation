@@ -47,7 +47,8 @@ public class InitialAccountPasswordProvisioner implements InitializingBean {
     if (missing == 0) {
       return;
     }
-    if (password.length() < MIN_LENGTH) {
+    // 空白は数えない（空白だけの値で通さない）
+    if (password.codePoints().filter(c -> !Character.isWhitespace(c)).count() < MIN_LENGTH) {
       throw new IllegalStateException(
           "初期アカウント("
               + role

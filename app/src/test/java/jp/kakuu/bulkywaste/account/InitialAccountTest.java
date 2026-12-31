@@ -55,15 +55,17 @@ class InitialAccountTest {
         .isTrue();
   }
 
-  @Test
-  void 初回パスワードが短いか未設定なら起動を止める() {
+  @org.junit.jupiter.params.ParameterizedTest(name = "[{0}]")
+  @org.junit.jupiter.params.provider.ValueSource(
+      strings = {"", "short", "            ", "  abc  def   "})
+  void 初回パスワードが短いか空白だけか未設定なら起動を止める(String weak) {
     jdbc.sql(
             "INSERT INTO app_user (username, display_name, role) VALUES ('staff-new', '新人', 'STAFF')")
         .update();
     try {
       var provisioner =
           new InitialAccountPasswordProvisioner(
-              jdbc, encoder, new InitialAccountProperties("short", "test-only-vendor-pass"));
+              jdbc, encoder, new InitialAccountProperties(weak, "test-only-vendor-pass"));
 
       assertThatThrownBy(provisioner::provision)
           .isInstanceOf(IllegalStateException.class)

@@ -78,6 +78,7 @@ jobs:
       - name: 全サービスを起動しヘルスチェックを待つ
         run: docker compose up -d --build --wait
       - name: 外から確かめる
+        shell: bash --noprofile --norc -eo pipefail {0}
         run: |
           {
             echo '## compose の通し確認'
