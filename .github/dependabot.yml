@@ -1,0 +1,27 @@
+# 使う部品の脆弱性と更新（Dependabot）。新しい版は数日待って取り込む（技術選定文書）。
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+  - package-ecosystem: docker
+    directories: [/app, /payment-stub]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
