@@ -1,0 +1,8 @@
+target/
+.env
+*.log
+.idea/
+.vscode/
+*.iml
+.jqwik-database
+.claude/worktrees/

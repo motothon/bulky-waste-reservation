@@ -1,0 +1,32 @@
+server:
+  port: 8090
+
+spring:
+  application:
+    name: payment-stub
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    deserialization:
+      # 金額 1.9 を 1 に丸めて受けない（400 にする）
+      accept-float-as-int: false
+  mvc:
+    problemdetails:
+      enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+stub:
+  public-base-url: ${PAYMENT_STUB_PUBLIC_BASE_URL:http://localhost:8090}
+  webhook-url: ${PAYMENT_WEBHOOK_URL:http://localhost:8080/api/payments/webhook}
+  # 鍵の既定値は置かない。未設定なら起動に失敗させる
+  webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
+  retry-initial-delay: 2s
+  max-attempts: 8
+  refund-hang: 30s

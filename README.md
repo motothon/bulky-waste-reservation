@@ -1,2 +1,123 @@
 # bulky-waste-reservation
-自治体の粗大ごみ収集予約システム（PLシミュレーター題材13・小さめ版）
+
+架空市の「粗大ごみの収集予約と手数料の支払い」システム（試行: 2027-04-01〜2027-09-30）。
+PR #1 は土台（ビルド・DB・決済とメールの代役・日時の差し替え・CI）までで、画面と業務の処理は PR #2 で載せる。
+
+## 必要なもの
+
+- Git と Git Bash（Windows の場合。以下のコマンドはすべて Git Bash で打つ）
+- Eclipse Temurin 25（JDK）。`JAVA_HOME` を JDK 25 に向ける
+  - 例（Windows・Git Bash）: `export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-25.0.5.10002-hotspot"`
+- Docker（Docker Desktop など。`docker compose` が使えること）
+- `openssl`・`curl`（Git Bash に入っている）
+
+Maven・Gradle を別に入れる必要はない（Maven Wrapper `./mvnw` を使う）。
+
+## 起動の手順（上から順に）
+
+```bash
+# 1. 取得
+git clone https://github.com/motothon/bulky-waste-reservation.git
+cd bulky-waste-reservation
+
+# 2. ビルドと試験（書き方の検査・単体・DB の制約・決済とメールの代役の契約試験）
+#    Testcontainers が Docker で PostgreSQL と Mailpit を起動するので、Docker を先に起動しておく
+./mvnw verify
+
+# 3. 秘密の値を乱数で入れた .env を作る（.env はコミットしない。見本は env.sample）
+scripts/init-env.sh
+
+# 4. 全サービスを起動し、ヘルスチェックが全部正常になるまで待つ
+docker compose up -d --build --wait
+
+# 5. 外から確かめる（ヘルスチェック・ポート・マイグレーション・アプリの時計・通知の署名）
+scripts/smoke.sh
+```
+
+止めるとき: `docker compose down`（DB の中身も消すときは `docker compose down -v`）。
+
+## 使うポート
+
+すべて `127.0.0.1` だけに開ける（ほかの端末からは見えない）。5173・8787 は使わない。
+
+| サービス | ホスト側 | 中身 |
+|---|---|---|
+| app | 18080 | アプリ本体。`/actuator/health`・`/actuator/info` |
+| payment-stub | 18090 | 決済代行の代わり（別紙4） |
+| mailpit | 11025 / 18025 | メールの代わり。SMTP / 受信箱の画面と API（<http://localhost:18025>） |
+| db | 15433 | PostgreSQL 19（DB 名・利用者名 `bulkywaste`、パスワードは `.env` の `DB_PASSWORD`） |
+
+## 今の日時を指定して起動する
+
+アプリは「今」を `java.time.Clock` の 1 か所（`ClockConfig`）からだけ取る。`.env` か環境変数で指定する。
+
+| 変数 | 意味 |
+|---|---|
+| `APP_CLOCK_START` | 起動したときの「今」。例 `2027-04-28T16:59:00+09:00`。空なら本物の時計 |
+| `APP_CLOCK_MODE` | `TICKING`（指定日時から進む・既定）か `FIXED`（指定日時で止まる） |
+
+```bash
+APP_CLOCK_START=2027-04-28T16:59:00+09:00 APP_CLOCK_MODE=FIXED docker compose up -d --wait app
+curl -s http://localhost:18080/actuator/info
+# → {"clock":{"mode":"FIXED","now":"2027-04-28T16:59+09:00[Asia/Tokyo]","overridden":true}}
+docker compose up -d --wait app   # 指定を外して本物の時計に戻す
+```
+
+業務の日付境界（締め切り・60 日先・夜の集計の 1 日）は、JVM や DB の既定のタイムゾーンに関係なく日本時間で決める。
+DB の日時は `timestamptz`、収集日などの暦の日は `date`。試験の JVM はわざと `Pacific/Honolulu` で動かしている。
+
+## 初期アカウント
+
+職員 `staff01`〜`staff03`、業者 `vendor-east`（架空清掃・東）・`vendor-west`（架空環境サービス・西）。
+初回パスワードは `.env` の `INITIAL_STAFF_PASSWORD`（職員）と `INITIAL_VENDOR_PASSWORD`（業者）。
+初回の起動でハッシュにして DB に入れ、以後は `.env` を変えても上書きしない（`must_change_password` は true）。
+
+## 決済代行の代わり（payment-stub）
+
+別紙4の API（`POST /payments`・`GET /payments/{payment_id}`・`POST /refunds`）に加え、試験から動きを選ぶ管理 API がある。
+
+| 起こしたいこと | 送るもの |
+|---|---|
+| 支払いの成功 / 失敗 | `POST /_stub/payments/{payment_id}/complete` `{"outcome":"succeeded"}` / `{"outcome":"failed"}` |
+| 通知が 2 回届く | 上に `"deliveries":2` を足す（2xx を返しても同じ通知をもう一度送る） |
+| 通知が遅れて届く | 上に `"delay_ms":7200000` などを足す |
+| 返金の返事が返らない（返金は済む / 済まない） | `POST /_stub/refund-behavior` `{"mode":"no_response_applied"}` / `{"mode":"no_response_not_applied"}`（`"count"` で次の何件に効くか） |
+| 元に戻す | `POST /_stub/refund-behavior` `{"mode":"normal"}` |
+
+- 通知の宛先は `PAYMENT_WEBHOOK_URL`（compose では `http://app:8080/api/payments/webhook`。受け口は PR #2 で作る）。実行中に `PUT /_stub/config` `{"webhook_url":"..."}` で変えられる。
+- 2xx 以外が返ると、同じ本文・同じ event_id で間隔を倍にしながら送り直す（既定 2 秒から、最大 8 回）。
+- 送った通知は `GET /_stub/deliveries`（本文そのものは `GET /_stub/deliveries/{seq}/body`）で見られる。
+- 同じ `request_id` の返金は二重に行わず、最初の結果を返す。支払額を超える返金は 422。
+- 支払いの画面 `pay_url`（`http://localhost:18090/pay/{payment_id}`）で、手で成功・失敗を選ぶこともできる。
+
+### 通知の署名を独立に確かめる手順
+
+アプリやスタブのコードを使わず、本文と鍵から `openssl` で HMAC-SHA256 を計算して `X-Signature` と比べる。`scripts/smoke.sh` の 4 番目がこの手順そのもの。
+
+```bash
+STUB=http://localhost:18090
+SECRET=$(sed -n 's/^PAYMENT_WEBHOOK_SECRET=//p' .env)
+PID=$(curl -s -X POST $STUB/payments -H 'Content-Type: application/json' \
+  -d '{"order_id":"manual-1","amount":2400,"return_url":"http://localhost:18080/"}' | sed -n 's/.*"payment_id":"\([^"]*\)".*/\1/p')
+curl -s -X POST $STUB/_stub/payments/$PID/complete -H 'Content-Type: application/json' -d '{"outcome":"succeeded"}'
+sleep 1
+curl -s $STUB/_stub/deliveries          # 対象の "seq" と "signature"（スタブが付けた X-Signature）を見る
+curl -s $STUB/_stub/deliveries/1/body -o body.json   # 1 は上で見た seq
+openssl dgst -sha256 -hmac "$SECRET" -r body.json | cut -d' ' -f1   # signature と同じ値になる
+```
+
+## メールの代わり（Mailpit）
+
+- 受信箱の API: `GET http://localhost:18025/api/v1/messages`・`GET /api/v1/message/{ID}`
+- 送信失敗を起こす: `PUT http://localhost:18025/api/v1/chaos` `{"Recipient":{"ErrorCode":451,"Probability":100}}`（`{}` で元に戻す）
+
+## CI（GitHub Actions）
+
+| ワークフロー | 中身 |
+|---|---|
+| `CI` | `./mvnw verify`（Spotless・ArchUnit・JUnit・jqwik・Testcontainers・JaCoCo）、compose 起動と `scripts/smoke.sh`、gitleaks、Trivy |
+| `CodeQL` | Java と Actions の危ない書き方の検査 |
+| `Mutation` | PIT。毎晩、domain / application を変えた PR、ラベル `run-mutation` の PR で回す |
+| Dependabot | Maven・Docker・compose・Actions の更新（5 日待つ） |
+
+テスト結果・カバレッジ・ミューテーションは Job Summary（Markdown）と、単一の HTML（`test-latest.html`・`jacoco-latest.html`・`pit-latest.html`）で出す。

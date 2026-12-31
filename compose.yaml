@@ -1,0 +1,72 @@
+# 1 台のパソコンで全部を起動する: docker compose up -d --build --wait
+# 秘密の値は .env（コミットしない）から読む。作り方は README。
+# ホスト側のポートは 127.0.0.1 にだけ開ける（ほかの端末から DB などが見えないようにする）。
+name: bulky-waste-reservation
+
+services:
+  db:
+    image: postgres:19
+    environment:
+      POSTGRES_DB: bulkywaste
+      POSTGRES_USER: bulkywaste
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD を .env に設定してください}
+    ports:
+      - "127.0.0.1:15433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bulkywaste", "-d", "bulkywaste"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    # --enable-chaos: 試験から送信失敗を起こせるようにする（PUT /api/v1/chaos）
+    command: ["--enable-chaos"]
+    ports:
+      - "127.0.0.1:11025:1025"
+      - "127.0.0.1:18025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  payment-stub:
+    build:
+      context: .
+      dockerfile: payment-stub/Dockerfile
+    environment:
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?PAYMENT_WEBHOOK_SECRET を .env に設定してください}
+      # 通知の受け口は PR #2 でアプリに作る。それまでは 2xx が返らないので再送が続く（記録は /_stub/deliveries）
+      PAYMENT_WEBHOOK_URL: http://app:8080/api/payments/webhook
+      PAYMENT_STUB_PUBLIC_BASE_URL: http://localhost:18090
+    ports:
+      - "127.0.0.1:18090:8090"
+
+  app:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/bulkywaste
+      DB_USER: bulkywaste
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD を .env に設定してください}
+      MAIL_HOST: mailpit
+      MAIL_PORT: "1025"
+      INITIAL_STAFF_PASSWORD: ${INITIAL_STAFF_PASSWORD:?INITIAL_STAFF_PASSWORD を .env に設定してください}
+      INITIAL_VENDOR_PASSWORD: ${INITIAL_VENDOR_PASSWORD:?INITIAL_VENDOR_PASSWORD を .env に設定してください}
+      # 今の日時の指定（空なら本物の時計）。例: 2027-04-28T16:59:00+09:00
+      APP_CLOCK_START: ${APP_CLOCK_START:-}
+      APP_CLOCK_MODE: ${APP_CLOCK_MODE:-TICKING}
+    ports:
+      - "127.0.0.1:18080:8080"
+
+volumes:
+  db-data:

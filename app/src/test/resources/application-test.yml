@@ -1,0 +1,5 @@
+# 試験専用の値。本番やローカル起動では使わない。
+app:
+  initial-accounts:
+    staff-password: test-only-staff-pass
+    vendor-password: test-only-vendor-pass

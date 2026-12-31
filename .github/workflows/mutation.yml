@@ -1,0 +1,73 @@
+name: Mutation
+
+# 試験の強さ（PIT）。技術選定文書どおり夜に回し、業務の計算（domain / application）を変えた PR と
+# ラベル run-mutation の PR でも回す。
+on:
+  schedule:
+    - cron: "0 17 * * *" # 日本時間 2:00
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      domain: ${{ steps.diff.outputs.domain }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git diff --name-only "origin/${BASE_REF}...HEAD" | grep -qE '/(domain|application)/'; then
+            echo "domain=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "domain=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  pit:
+    name: ミューテーション（PIT）
+    needs: [changes]
+    if: >-
+      always() && (github.event_name != 'pull_request'
+      || needs.changes.outputs.domain == 'true'
+      || contains(github.event.pull_request.labels.*.name, 'run-mutation'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: PIT（業務の計算のパッケージ）
+        run: ./mvnw -B -ntp -pl app test-compile org.pitest:pitest-maven:mutationCoverage -Dspotless.check.skip=true
+      - name: レポート
+        if: always()
+        run: |
+          mkdir -p reports
+          python3 .github/scripts/report.py pit reports/pit-latest.html >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pit-latest.html
+          path: reports/pit-latest.html
+          archive: false
+      - name: PR の Artifacts タブへ公開する
+        if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh extension install github/gh-pr-artifact
+          gh pr-artifact publish ${{ github.event.pull_request.number }} reports/pit-latest.html -R "$GITHUB_REPOSITORY"
