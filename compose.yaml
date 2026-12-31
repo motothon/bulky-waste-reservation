@@ -39,7 +39,6 @@ services:
       dockerfile: payment-stub/Dockerfile
     environment:
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?PAYMENT_WEBHOOK_SECRET を .env に設定してください}
-      # 通知の受け口は PR #2 でアプリに作る。それまでは 2xx が返らないので再送が続く（記録は /_stub/deliveries）
       PAYMENT_WEBHOOK_URL: http://app:8080/api/payments/webhook
       PAYMENT_STUB_PUBLIC_BASE_URL: http://localhost:18090
     ports:
@@ -54,12 +53,17 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      payment-stub:
+        condition: service_started
     environment:
       DB_URL: jdbc:postgresql://db:5432/bulkywaste
       DB_USER: bulkywaste
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD を .env に設定してください}
       MAIL_HOST: mailpit
       MAIL_PORT: "1025"
+      PAYMENT_API_BASE_URL: http://payment-stub:8090
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?PAYMENT_WEBHOOK_SECRET を .env に設定してください}
+      APP_PUBLIC_BASE_URL: http://localhost:18080
       INITIAL_STAFF_PASSWORD: ${INITIAL_STAFF_PASSWORD:?INITIAL_STAFF_PASSWORD を .env に設定してください}
       INITIAL_VENDOR_PASSWORD: ${INITIAL_VENDOR_PASSWORD:?INITIAL_VENDOR_PASSWORD を .env に設定してください}
       # 今の日時の指定（空なら本物の時計）。例: 2027-04-28T16:59:00+09:00
