@@ -16,6 +16,9 @@ public class AccountController {
 
   static final int MIN_LENGTH = 12;
 
+  /** bcrypt が扱える長さの上限（UTF-8 のバイト数）。超えるとハッシュにできない。 */
+  static final int MAX_BYTES = 72;
+
   private final JdbcClient jdbc;
   private final PasswordEncoder encoder;
   private final CurrentUser currentUser;
@@ -56,6 +59,8 @@ public class AccountController {
       error = "今のパスワードが違います";
     } else if (next.strip().length() < MIN_LENGTH) {
       error = "新しいパスワードは " + MIN_LENGTH + " 文字以上にしてください";
+    } else if (next.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_BYTES) {
+      error = "新しいパスワードが長すぎます（半角で " + MAX_BYTES + " 文字、全角で 24 文字まで）";
     } else if (!next.equals(confirm)) {
       error = "確認のパスワードが一致しません";
     } else if (encoder.matches(next, hash)) {

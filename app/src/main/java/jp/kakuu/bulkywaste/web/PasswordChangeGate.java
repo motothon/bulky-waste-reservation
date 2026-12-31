@@ -34,6 +34,7 @@ public class PasswordChangeGate implements WebMvcConfigurer {
                 return true;
               }
             })
-        .addPathPatterns("/staff/**", "/vendor/**");
+        // /apply もログインした職員が通ると電話の申し込みになるので含める（ログインしていない住民は素通り）
+        .addPathPatterns("/staff/**", "/vendor/**", "/apply", "/apply/**");
   }
 }

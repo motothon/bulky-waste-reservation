@@ -96,7 +96,11 @@ public class WebhookController {
 
   private static String text(JsonNode node, String field) {
     JsonNode v = node.get(field);
-    if (v == null || !v.isString() || v.asString().isBlank() || v.asString().length() > 200) {
+    if (v == null
+        || !v.isString()
+        || v.asString().isBlank()
+        || v.asString().length() > 200
+        || RejectNulCharacters.hasNul(v.asString())) {
       throw new IllegalArgumentException(field + " がありません");
     }
     return v.asString();
