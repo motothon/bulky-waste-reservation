@@ -9,6 +9,9 @@ spring:
       enabled: true
   jackson:
     property-naming-strategy: SNAKE_CASE
+    deserialization:
+      # 金額 1.9 を 1 に丸めて受けない（400 にする）
+      accept-float-as-int: false
   mvc:
     problemdetails:
       enabled: true

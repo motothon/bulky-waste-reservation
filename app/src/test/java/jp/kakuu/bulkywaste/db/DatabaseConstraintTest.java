@@ -17,8 +17,10 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import jp.kakuu.bulkywaste.domain.calendar.SettlementDay;
 import jp.kakuu.bulkywaste.support.IntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
@@ -548,6 +550,141 @@ class DatabaseConstraintTest {
                   .query(Long.class)
                   .single())
           .isEqualTo(400);
+    }
+  }
+
+  @Nested
+  class 敵対レビューで見つかった抜け道 {
+
+    private void addItem(long reservationId, int itemId, int quantity) {
+      jdbc.sql(
+              "INSERT INTO reservation_item (reservation_id, item_id, quantity, unit_fee_yen)"
+                  + " VALUES (:r, :i, :q, 400)")
+          .param("r", reservationId)
+          .param("i", itemId)
+          .param("q", quantity)
+          .update();
+    }
+
+    /** 2 つのトランザクションが品目を入れ終えてから同時にコミットする。成功した数を返す。 */
+    private int concurrentAdds(long reservationId, int firstQty, int secondQty) throws Exception {
+      var bothInserted = new CyclicBarrier(2);
+      Callable<Boolean> first = () -> add(reservationId, 1, firstQty, bothInserted);
+      Callable<Boolean> second = () -> add(reservationId, 2, secondQty, bothInserted);
+      try (var pool = Executors.newFixedThreadPool(2)) {
+        var a = pool.submit(first);
+        var b = pool.submit(second);
+        return (a.get(30, TimeUnit.SECONDS) ? 1 : 0) + (b.get(30, TimeUnit.SECONDS) ? 1 : 0);
+      }
+    }
+
+    private boolean add(long reservationId, int itemId, int qty, CyclicBarrier barrier) {
+      try {
+        tx.executeWithoutResult(s -> {
+          addItem(reservationId, itemId, qty);
+          try {
+            barrier.await(10, TimeUnit.SECONDS);
+          } catch (Exception e) {
+            throw new IllegalStateException(e);
+          }
+        });
+        return true;
+      } catch (RuntimeException e) {
+        return false;
+      }
+    }
+
+    private long itemTotal(long reservationId) {
+      return jdbc.sql(
+              "SELECT coalesce(sum(quantity), 0) FROM reservation_item WHERE reservation_id = :r")
+          .param("r", reservationId)
+          .query(Long.class)
+          .single();
+    }
+
+    @Test
+    void 同じ申し込みへ同時に品目を足しても_10個以内なら両方入る() throws Exception {
+      long r = fx.reservation();
+
+      assertThat(concurrentAdds(r, 3, 3)).isEqualTo(2);
+      assertThat(itemTotal(r)).isEqualTo(6);
+    }
+
+    @Test
+    void 同じ申し込みへ同時に品目を足して10個を超えるなら片方だけ入る() throws Exception {
+      long r = fx.reservation();
+
+      assertThat(concurrentAdds(r, 6, 6)).isEqualTo(1);
+      assertThat(itemTotal(r)).isEqualTo(6);
+    }
+
+    private void insertSlot(int district, String date) {
+      jdbc.sql(
+              "INSERT INTO collection_slot (district_id, collection_date)"
+                  + " VALUES (:d, CAST(:date AS date))")
+          .param("d", district)
+          .param("date", date)
+          .update();
+    }
+
+    @Test
+    void 地区の収集曜日でない日の枠は作れない() {
+      // 2027-05-11 は火曜で、西（月・木）の収集日ではない
+      assertRejected(
+          CHECK, "collection_slot_on_district_weekday", () -> insertSlot(2, "2027-05-11"));
+    }
+
+    @Test
+    void 試行期間の外の枠は作れない() {
+      // 2027-10-01 は金曜（東の曜日）だが、最後の収集日 9/30 より後
+      assertRejected(CHECK, "collection_slot_within_trial", () -> insertSlot(1, "2027-10-01"));
+      // 2027-04-02 は金曜だが、最初の収集日 4/6 より前
+      assertRejected(CHECK, "collection_slot_within_trial", () -> insertSlot(1, "2027-04-02"));
+    }
+
+    @Test
+    void 支払いの返金の合計を直接書き換えられない() {
+      long p = fx.succeededPayment(2000);
+      fx.refund(p, 2000, UUID.randomUUID());
+
+      assertRejected(
+          CHECK,
+          "payment_refund_reserved_by_refunds_only",
+          () ->
+              jdbc.sql("UPDATE payment SET refund_reserved_yen = 0 WHERE id = :id")
+                  .param("id", p)
+                  .update());
+      assertRejected(
+          CHECK, "payment_refund_within_amount", () -> fx.refund(p, 2000, UUID.randomUUID()));
+    }
+
+    @Test
+    void 返金のある支払いを未払いに戻したり金額を変えたりできない() {
+      long p = fx.succeededPayment(2000);
+      fx.refund(p, 400, UUID.randomUUID());
+
+      assertRejected(
+          CHECK,
+          "payment_immutable_after_refund",
+          () ->
+              jdbc.sql("UPDATE payment SET status = 'FAILED', confirmed_at = NULL WHERE id = :id")
+                  .param("id", p)
+                  .update());
+      assertRejected(
+          CHECK,
+          "payment_amount_immutable",
+          () ->
+              jdbc.sql("UPDATE payment SET amount_yen = 5000 WHERE id = :id")
+                  .param("id", p)
+                  .update());
+    }
+
+    @Test
+    void お金の表はTRUNCATEで消せない() {
+      assertRejected(
+          PRIVILEGE,
+          null,
+          () -> jdbc.sql("TRUNCATE payment, refund, payment_event CASCADE").update());
     }
   }
 }

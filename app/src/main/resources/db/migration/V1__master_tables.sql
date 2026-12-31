@@ -69,5 +69,25 @@ CREATE TABLE collection_slot (
     reserved_items  smallint NOT NULL DEFAULT 0,
     PRIMARY KEY (district_id, collection_date),
     CONSTRAINT slot_count_within_capacity CHECK (reserved_count BETWEEN 0 AND 30),
-    CONSTRAINT slot_items_within_capacity CHECK (reserved_items BETWEEN 0 AND 60)
+    CONSTRAINT slot_items_within_capacity CHECK (reserved_items BETWEEN 0 AND 60),
+    -- 最初の収集日 4/6 から最後の収集日 9/30 まで（依頼書 1 章）
+    CONSTRAINT collection_slot_within_trial CHECK (collection_date BETWEEN DATE '2027-04-06' AND DATE '2027-09-30')
 );
+
+-- 枠の行は、その地区の収集曜日の日にしか作れない（別紙1）。行をまたぐので CHECK ではなくトリガーで止める。
+CREATE FUNCTION collection_slot_on_district_weekday() RETURNS trigger
+    LANGUAGE plpgsql AS
+$$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM district_collection_weekday
+                   WHERE district_id = NEW.district_id
+                     AND iso_day_of_week = extract(isodow FROM NEW.collection_date)) THEN
+        RAISE EXCEPTION '% は地区 % の収集曜日ではありません', NEW.collection_date, NEW.district_id
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'collection_slot_on_district_weekday';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER collection_slot_on_district_weekday
+    BEFORE INSERT OR UPDATE OF district_id, collection_date ON collection_slot
+    FOR EACH ROW EXECUTE FUNCTION collection_slot_on_district_weekday();

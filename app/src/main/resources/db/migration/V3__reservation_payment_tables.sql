@@ -52,14 +52,16 @@ CREATE TABLE reservation_item (
 );
 
 -- 1 回の申し込みは合わせて 10 個まで（依頼書 3.1）。行をまたぐため、コミット時に検査する制約トリガーで止める。
--- 同じ申し込みへの同時の書き込みでも数え漏れないよう、先に申し込みの行を FOR UPDATE で押さえてから数える。
+-- 同じ申し込みへの同時の書き込みでも数え漏れないよう、先に申し込みの行を押さえてから数える。
+-- FOR UPDATE だと、品目の外部キーが取る KEY SHARE の鍵とぶつかってデッドロックになる（敵対レビューで再現）ため、
+-- KEY SHARE とはぶつからず、同じ鍵どうしでは順番待ちになる FOR NO KEY UPDATE を使う。
 CREATE FUNCTION reservation_item_total_within_limit() RETURNS trigger
     LANGUAGE plpgsql AS
 $$
 DECLARE
     total integer;
 BEGIN
-    PERFORM 1 FROM reservation WHERE id = NEW.reservation_id FOR UPDATE;
+    PERFORM 1 FROM reservation WHERE id = NEW.reservation_id FOR NO KEY UPDATE;
     SELECT coalesce(sum(quantity), 0) INTO total FROM reservation_item WHERE reservation_id = NEW.reservation_id;
     IF total > 10 THEN
         RAISE EXCEPTION '1 回の申し込みは合わせて 10 個までです (reservation_id=%, total=%)', NEW.reservation_id, total
@@ -93,6 +95,30 @@ CREATE TABLE payment (
     CONSTRAINT payment_confirmed_iff_succeeded CHECK ((status = 'SUCCEEDED') = (confirmed_at IS NOT NULL))
 );
 CREATE UNIQUE INDEX payment_one_current_per_reservation ON payment (reservation_id) WHERE is_current;
+
+-- 支払いの行を直接書き換えて、返金の上限をすり抜けられないようにする。
+--  * 金額は変えられない
+--  * 返金の合計（refund_reserved_yen）は返金のトリガーからしか変えられない（直接の UPDATE はトリガーの深さが 1）
+--  * 返金がある支払いは、支払い済みから状態を変えられない
+CREATE FUNCTION payment_guard() RETURNS trigger
+    LANGUAGE plpgsql AS
+$$
+BEGIN
+    IF NEW.amount_yen <> OLD.amount_yen THEN
+        RAISE EXCEPTION '支払いの金額は変えられません (payment_id=%)', OLD.id
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'payment_amount_immutable';
+    END IF;
+    IF NEW.refund_reserved_yen <> OLD.refund_reserved_yen AND pg_trigger_depth() < 2 THEN
+        RAISE EXCEPTION '返金の合計は返金の行からしか変えられません (payment_id=%)', OLD.id
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'payment_refund_reserved_by_refunds_only';
+    END IF;
+    IF NEW.status <> OLD.status AND EXISTS (SELECT 1 FROM refund WHERE payment_id = OLD.id) THEN
+        RAISE EXCEPTION '返金のある支払いの状態は変えられません (payment_id=%)', OLD.id
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'payment_immutable_after_refund';
+    END IF;
+    RETURN NEW;
+END;
+$$;
 CREATE INDEX payment_confirmed_at_idx ON payment (confirmed_at);
 
 CREATE TABLE refund (
@@ -160,6 +186,10 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+CREATE TRIGGER payment_guard
+    BEFORE UPDATE ON payment
+    FOR EACH ROW EXECUTE FUNCTION payment_guard();
+
 CREATE TRIGGER refund_reserve_amount
     BEFORE INSERT OR UPDATE ON refund
     FOR EACH ROW EXECUTE FUNCTION refund_reserve_amount();
@@ -205,10 +235,13 @@ CREATE TRIGGER audit_log_append_only
 CREATE TRIGGER audit_log_no_truncate
     BEFORE TRUNCATE ON audit_log
     FOR EACH STATEMENT EXECUTE FUNCTION reject_modification();
--- お金の記録も消させない（状態の更新は許す）
+-- お金の記録も消させない（DELETE・TRUNCATE を拒否。状態の更新は許す）
 CREATE TRIGGER payment_no_delete BEFORE DELETE ON payment FOR EACH ROW EXECUTE FUNCTION reject_modification();
 CREATE TRIGGER refund_no_delete BEFORE DELETE ON refund FOR EACH ROW EXECUTE FUNCTION reject_modification();
 CREATE TRIGGER payment_event_no_delete BEFORE DELETE ON payment_event FOR EACH ROW EXECUTE FUNCTION reject_modification();
+CREATE TRIGGER payment_no_truncate BEFORE TRUNCATE ON payment FOR EACH STATEMENT EXECUTE FUNCTION reject_modification();
+CREATE TRIGGER refund_no_truncate BEFORE TRUNCATE ON refund FOR EACH STATEMENT EXECUTE FUNCTION reject_modification();
+CREATE TRIGGER payment_event_no_truncate BEFORE TRUNCATE ON payment_event FOR EACH STATEMENT EXECUTE FUNCTION reject_modification();
 
 -- 送ったメールの記録。FAILED が残っている申し込みに、職員の一覧と詳細で「メール未送信」の印を出す（既決(1)）。
 CREATE TABLE mail_message (

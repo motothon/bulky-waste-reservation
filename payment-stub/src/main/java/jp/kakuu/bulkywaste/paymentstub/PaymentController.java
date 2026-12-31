@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,7 +19,9 @@ import org.springframework.web.server.ResponseStatusException;
 public class PaymentController {
 
   public record CreatePaymentRequest(
-      @NotBlank String orderId, @NotNull @Min(1) Long amount, @NotBlank String returnUrl) {}
+      @NotBlank String orderId,
+      @NotNull @Min(1) Long amount,
+      @NotBlank @Pattern(regexp = "https?://[^\\s]+") String returnUrl) {}
 
   public record CreatePaymentResponse(String paymentId, String payUrl) {}
 

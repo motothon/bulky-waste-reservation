@@ -86,7 +86,8 @@ public class PaymentStore {
       throw new ResponseStatusException(
           HttpStatus.UNPROCESSABLE_CONTENT, "payment is not succeeded: " + payment.status());
     }
-    if (payment.refundedAmount() + amount > payment.amount()) {
+    // 足し算は桁あふれするので、残りの額と比べる
+    if (amount > payment.amount() - payment.refundedAmount()) {
       throw new ResponseStatusException(
           HttpStatus.UNPROCESSABLE_CONTENT, "refund exceeds paid amount");
     }

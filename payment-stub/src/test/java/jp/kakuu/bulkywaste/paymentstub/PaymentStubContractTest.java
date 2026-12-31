@@ -143,6 +143,8 @@ class PaymentStubContractTest {
         "{\"order_id\":\"o\",\"amount\":0,\"return_url\":\"http://r\"}",
         "{\"order_id\":\"o\",\"amount\":\"abc\",\"return_url\":\"http://r\"}",
         "{\"order_id\":\"o\",\"amount\":3000}",
+        "{\"order_id\":\"o\",\"amount\":1.9,\"return_url\":\"http://r\"}",
+        "{\"order_id\":\"o\",\"amount\":3000,\"return_url\":\"not a url\"}",
         "{not json"
       })
   void 支払いを始める本文が不正なら400(String body) throws Exception {
@@ -280,6 +282,11 @@ class PaymentStubContractTest {
     assertThat(refund(paymentId, 1001, "REQ-" + UUID.randomUUID()).status()).isEqualTo(422);
     assertThat(refundedAmount(paymentId)).isEqualTo(2000);
     assertThat(refund(paymentId, 1000, "REQ-" + UUID.randomUUID()).status()).isEqualTo(200);
+
+    // 桁あふれで上限の判定をすり抜けない
+    assertThat(refund(paymentId, Long.MAX_VALUE, "REQ-" + UUID.randomUUID()).status())
+        .isEqualTo(422);
+    assertThat(refundedAmount(paymentId)).isEqualTo(3000);
 
     var pending = createPayment("ORD-P", 3000);
     assertThat(refund(pending, 1, "REQ-" + UUID.randomUUID()).status()).isEqualTo(422);
